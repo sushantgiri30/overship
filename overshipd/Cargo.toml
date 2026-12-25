@@ -1,0 +1,22 @@
+[package]
+name = "overshipd"
+version = "0.1.0"
+edition = "2021"
+description = "Overship — fast LAN-only P2P file sharing daemon (laptop receiver)"
+license = "MIT"
+
+[[bin]]
+name = "overshipd"
+path = "src/main.rs"
+
+[[bin]]
+name = "overship"
+path = "src/send.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+mdns-sd = "0.11"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"

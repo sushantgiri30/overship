@@ -1,0 +1,6 @@
+# Rust build output
+/overshipd/target/
+
+# Android build output
+/android/build/
+*.idsig
