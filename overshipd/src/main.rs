@@ -2,6 +2,7 @@ mod http;
 mod httpc;
 mod hub;
 mod incoming;
+mod notify;
 mod protocol;
 mod settings;
 mod state;

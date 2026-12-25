@@ -509,6 +509,10 @@ pub fn register_offer(offer: NewOffer, target: Target) -> Result<String, String>
         "[overship] offer {} — \"{}\" ({} bytes) from {} to {} (waiting for accept; no bytes sent yet)",
         offer.id, offer.file, offer.size, offer.from_name, to_name
     );
+    // Addressed to this laptop: an Omarchy pop-up (with sound) carrying Accept / Decline.
+    if to_id == SELF_ID {
+        crate::notify::offer(&offer.id, &offer.from_name, &offer.file, offer.size, offer.preview.as_deref());
+    }
 
     // Another laptop: tell its daemon about the offer so its bar prompts the user.
     if let (Some(p), Some(addr)) = (peer, state::addrs().into_iter().next()) {
@@ -925,14 +929,18 @@ pub fn add_remote_offer(v: &Value) -> Result<(), String> {
             from_name: from_name.clone(),
             file: file.clone(),
             size,
-            preview,
+            preview: preview.clone(),
             created: Instant::now(),
             state: OfferState::Pending,
             in_progress: false,
         },
     );
     publish(&h);
+    drop(h);
     println!("[overship] incoming offer {id}: \"{file}\" ({size} bytes) from {from_name} (waiting for your answer)");
+    // Also ring the bell here: the offer was made on another hub but it is this
+    // laptop's user who has to accept or decline it.
+    crate::notify::offer(id, &from_name, &file, size, preview.as_deref());
     Ok(())
 }
 
@@ -1093,4 +1101,6 @@ pub async fn cleanup() {
     for c in removed_clients {
         println!("[overship] device left: {c}");
     }
+    // Old preview pictures written for notification cards.
+    crate::notify::prune_previews();
 }

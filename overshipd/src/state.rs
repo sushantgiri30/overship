@@ -210,14 +210,20 @@ pub fn find_peer(target: &str) -> Option<Peer> {
 }
 
 pub fn set_transfer(file: &str, done: u64, total: u64, from: &str) {
-    {
+    let started = {
         let mut s = state().lock().unwrap();
+        // First bytes of a new transfer (same file + sender is still the same one).
+        let same = matches!(&s.receiving, Some(t) if t.file == file && t.from == from && t.total == total);
         s.receiving = Some(Transfer {
             file: file.to_string(),
             done,
             total,
             from: from.to_string(),
         });
+        !same
+    };
+    if started {
+        crate::notify::receiving(file, total, from);
     }
     let now = Instant::now();
     let mut last = last_progress_write().lock().unwrap();
@@ -233,9 +239,15 @@ pub fn set_transfer(file: &str, done: u64, total: u64, from: &str) {
 }
 
 pub fn clear_transfer() {
-    {
+    let had = {
         let mut s = state().lock().unwrap();
-        s.receiving = None;
+        s.receiving.take().is_some()
+    };
+    if had {
+        // Stopped without saving anything (or the upload is complete and
+        // `note_received` follows at once): drop a "Receiving" pop-up that
+        // was still waiting to appear.
+        crate::notify::receiving_aborted();
     }
     write_status_file();
 }
@@ -255,6 +267,8 @@ pub fn note_received(from: &str, file: &str, size: u64, path: &str) {
         s.last_path = if path.is_empty() { None } else { Some(path.to_string()) };
     }
     write_status_file();
+    // Every path that saves an incoming file ends up here: pop-up + sound.
+    crate::notify::saved(from, file, size, path);
 }
 
 /// Snapshot as JSON: `{device,status,addrs,port,peers,devices,incoming,transfer,last_file,last_from,last_size,last_at,last_path,recv_dir}`.

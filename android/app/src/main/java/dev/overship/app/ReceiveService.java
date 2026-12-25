@@ -9,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
@@ -43,8 +45,10 @@ public class ReceiveService extends Service {
   static final String CH_BG = "overship_bg";
   static final String CH_OFFERS = "overship_offers";
   static final String CH_DONE = "overship_done";
+  static final String CH_PROGRESS = "overship_progress";
   static final int NOTIF_BG = 41001;
   static final int NOTIF_DL = 41002;
+  static final int NOTIF_PROGRESS = 41003;
 
   /** True while MainActivity is on screen (it polls itself and shows its own pop-up). */
   static volatile boolean activityVisible = false;
@@ -153,6 +157,15 @@ public class ReceiveService extends Service {
     NotificationChannel done = new NotificationChannel(CH_DONE, "Received files", NotificationManager.IMPORTANCE_DEFAULT);
     done.setDescription("Tells you when a file has been saved to Downloads");
     nm.createNotificationChannel(done);
+
+    // Progress of an accepted download: visible in the shade, but never rings or vibrates —
+    // the "Received files" notification that follows is the one that alerts.
+    NotificationChannel progress = new NotificationChannel(CH_PROGRESS, "Download progress", NotificationManager.IMPORTANCE_LOW);
+    progress.setDescription("Shows a progress bar while an accepted file is being downloaded");
+    progress.setShowBadge(false);
+    progress.setSound(null, null);
+    progress.enableVibration(false);
+    nm.createNotificationChannel(progress);
   }
 
   Notification.Builder builder(String channel) {
@@ -245,26 +258,64 @@ public class ReceiveService extends Service {
     }
   }
 
-  void notifyOffer(final HubClient.Incoming o) {
+  void notifyOffer(final HubClient.Incoming o, final HubClient h) {
     if (nm == null) return;
     final int nid = ++nextNotifId;
     offerNotif.put(o.id, nid);
     known.put(o.id, o);
+    // Text prompt at once, so the sound and vibration are not held up by the picture.
+    postOffer(o, nid, null);
+    if (!o.hasPreview || h == null) return;
+    // A picture came with the offer: fetch its tiny preview and show it in the expanded card.
+    final String offerId = o.id;
+    try {
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          try {
+            byte[] jpeg = h.preview(offerId);
+            final Bitmap bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+            if (bmp == null) return;
+            Integer current = offerNotif.get(offerId);
+            // Answered, declined or gone while the picture was loading: do not bring it back.
+            if (current == null || current != nid) return;
+            postOffer(o, nid, bmp);
+          } catch (Exception ignored) {
+          }
+        }
+      }, "overship-preview").start();
+    } catch (Exception ignored) {
+    }
+  }
+
+  /**
+   * One incoming-file prompt. Deliberately not auto-cancel: tapping the body opens the app (with
+   * its own Accept / Decline sheet) and the prompt stays in the shade as a reminder until it is
+   * answered in the app ({@link #dismissOffer}) or the offer disappears from the hub.
+   * {@code picture} is the preview of a picture offer, added by a second, silent post.
+   */
+  void postOffer(HubClient.Incoming o, int nid, Bitmap picture) {
+    if (nm == null) return;
     String size = MainActivity.fmt(o.size);
     Notification.Builder b = builder(CH_OFFERS)
         .setSmallIcon(R.drawable.ic_stat_overship)
         .setContentTitle("Incoming file: " + o.file)
         .setContentText("from " + o.from + " · " + size + " — accept to save it to Downloads?")
-        .setStyle(new Notification.BigTextStyle().bigText("from " + o.from + " · " + size
-            + "\nAccept saves it to Downloads/" + o.file))
         .setPriority(Notification.PRIORITY_HIGH)
         .setCategory(Notification.CATEGORY_MESSAGE)
-        .setAutoCancel(true)
         .setWhen(System.currentTimeMillis())
         .setShowWhen(true)
         .setContentIntent(openApp(100 + nid))
         .addAction(new Notification.Action.Builder(R.drawable.ic_stat_overship, "Accept", servicePI(1000 + nid, ACTION_ACCEPT, o.id)).build())
         .addAction(new Notification.Action.Builder(R.drawable.ic_stat_overship, "Decline", servicePI(2000 + nid, ACTION_DECLINE, o.id)).build());
+    if (picture != null) {
+      // Same notification id: the picture only replaces the text (no second sound or vibration).
+      b.setStyle(new Notification.BigPictureStyle().bigPicture(picture).bigLargeIcon((Bitmap) null))
+          .setOnlyAlertOnce(true);
+    } else {
+      b.setStyle(new Notification.BigTextStyle().bigText("from " + o.from + " · " + size
+          + "\nAccept saves it to Downloads/" + o.file));
+    }
     try {
       nm.notify(nid, b.build());
     } catch (Exception ignored) {
@@ -283,6 +334,11 @@ public class ReceiveService extends Service {
 
   void postResult(String title, String text) {
     if (nm == null) return;
+    try {
+      // The download is over (saved or failed): the progress bar gives way to the result.
+      nm.cancel(NOTIF_PROGRESS);
+    } catch (Exception ignored) {
+    }
     Notification n = builder(CH_DONE)
         .setSmallIcon(R.drawable.ic_stat_overship)
         .setContentTitle(title)
@@ -348,7 +404,7 @@ public class ReceiveService extends Service {
           Thread.sleep(300);
           continue;
         }
-        handleIncoming(st);
+        handleIncoming(st, h);
         Thread.sleep(1400);
       } catch (InterruptedException ie) {
         break;
@@ -410,12 +466,13 @@ public class ReceiveService extends Service {
     return true;
   }
 
-  void handleIncoming(HubClient.State st) {
+  void handleIncoming(HubClient.State st, HubClient h) {
     Set<String> pendingNow = new HashSet<>();
     for (HubClient.Incoming o : st.incoming) {
       pendingNow.add(o.id);
       if (answeredInApp.contains(o.id) || offerNotif.containsKey(o.id)) continue;
-      notifyOffer(o);
+      // Someone is trying to send a file to this phone: pop a high-priority prompt (sound + vibration).
+      notifyOffer(o, h);
     }
     // Prompts for offers that are gone (expired, declined elsewhere, answered in the app) disappear.
     java.util.List<String> gone = new java.util.ArrayList<>();
@@ -433,6 +490,8 @@ public class ReceiveService extends Service {
   }
 
   void handleCommand(final String action, final String offerId) {
+    // Answered from the shade: the prompt must not come back while the answer is on its way to the hub.
+    answeredInApp.add(offerId);
     cancelOffer(offerId);
     HubClient.Incoming o = known.remove(offerId);
     if ("decline".equals(action)) {
@@ -497,7 +556,7 @@ public class ReceiveService extends Service {
           lastPct[0] = pct;
           lastPost[0] = now;
           if (nm == null) return;
-          Notification n = builder(CH_DONE)
+          Notification n = builder(CH_PROGRESS)
               .setSmallIcon(R.drawable.ic_stat_overship)
               .setContentTitle("Saving " + o.file)
               .setContentText("Downloading " + pct + "% · " + MainActivity.fmt(done) + " of " + MainActivity.fmt(total))
@@ -506,8 +565,9 @@ public class ReceiveService extends Service {
               .setOnlyAlertOnce(true)
               .setContentIntent(openApp(2))
               .build();
+          // Quiet channel: the progress bar must not ring — "Saved to Downloads/…" (CH_DONE) is what alerts.
           try {
-            nm.notify(NOTIF_DL, n);
+            nm.notify(NOTIF_PROGRESS, n);
           } catch (Exception ignored) {
           }
         }

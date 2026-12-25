@@ -35,7 +35,7 @@ echo "==> aapt2 link"
   --manifest "$HERE/app/src/main/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 29 --target-sdk-version 34 \
-  --version-code 6 --version-name 0.6.0 \
+  --version-code 7 --version-name 0.7.0 \
   "$OUT/compiled_res/res.zip"
 
 echo "==> javac"

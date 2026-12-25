@@ -14,9 +14,9 @@ Nothing leaves a device until the receiver says **Accept**.
 
 | What | Where | Version |
 |---|---|---|
-| **Android app** | **[Overship.apk](https://github.com/sushantgiri30/overship/releases/latest/download/Overship.apk)** (release asset) · also in the repo at [`dist/Overship.apk`](dist/Overship.apk) | v0.6.0 · Android 10+ · ~89 KB · signed (installs over v0.4/v0.5) |
+| **Android app** | **[Overship.apk](https://github.com/sushantgiri30/overship/releases/latest/download/Overship.apk)** (release asset) · also in the repo at [`dist/Overship.apk`](dist/Overship.apk) | v0.7.0 · Android 10+ · ~89 KB · signed (installs over v0.4/v0.5/v0.6) |
 | **Omarchy bar widget** | [`sushantgiri30/overship-plugin`](https://github.com/sushantgiri30/overship-plugin) | v0.6.0 · plugin id `xebeck.overship` |
-| **Laptop daemon + browser page** | this repo → [`overshipd/`](overshipd/) | v0.6.0 |
+| **Laptop daemon + browser page** | this repo → [`overshipd/`](overshipd/) | v0.7.0 |
 
 ## Install
 
@@ -52,7 +52,7 @@ omarchy plugin add https://github.com/sushantgiri30/overship-plugin --enable
 
 ### Phone (Android 10+)
 
-Download **[Overship.apk](https://github.com/sushantgiri30/overship/releases/latest/download/Overship.apk)** (or take `dist/Overship.apk` from the repo), open it on the phone and allow installs from that app when Android asks. The APK is signed with the same key as earlier builds, so it installs straight over v0.4/v0.5. Details in [`android/README.md`](android/README.md).
+Download **[Overship.apk](https://github.com/sushantgiri30/overship/releases/latest/download/Overship.apk)** (or take `dist/Overship.apk` from the repo), open it on the phone and allow installs from that app when Android asks. The APK is signed with the same key as earlier builds, so it installs straight over v0.4/v0.5/v0.6. Details in [`android/README.md`](android/README.md).
 
 You can also send the APK to the phone with Overship itself — send it from the laptop, tap Accept on the phone's browser page, then open it from Downloads.
 
@@ -75,7 +75,7 @@ systemctl --user status overshipd
 journalctl --user -u overshipd -f
 ```
 
-## What works today (v0.6)
+## What works today (v0.7)
 
 Every device on the network has a **name/ID**; the sender picks **who** to send to, and the receiver must **Accept or Decline** before any bytes are delivered. Since v0.6 it works like this for **every** sender (browser page, Android app, bar widget):
 
@@ -85,11 +85,19 @@ Every device on the network has a **name/ID**; the sender picks **who** to send 
 
 Previews are **never the file**: the sender makes a small JPEG on its own device (at most 360 px on the long side, quality ~60, usually 2–30 KB) and that is all the receiver gets before Accept. Pictures show a preview of what is being sent in the sender's upload queue and sent list, as soon as they are picked; the receiver sees the low-resolution preview on the incoming card / pop-up.
 
+- **Notifications (v0.7)**
+  - **Laptop, through Omarchy's own notifications.** `overshipd` posts pop-ups with Omarchy's helper (`omarchy-notification-send`, app name **Overship**) and plays the freedesktop sound theme separately (the Omarchy shell itself does not play sounds): `pw-play` with `paplay` as fallback. Three moments ring:
+    1. **Incoming request** — "Incoming file from <sender>" / "<file> · <size>", with the preview picture for photos and **Accept** / **Decline** buttons that work straight from the card (the same local `curl -X POST …/accept|decline` calls the widget buttons make). Sound: `message-new-instant`.
+    2. **Receiving** — "Receiving file from <sender>" appears only when the transfer is still running about a second after it starts, so quick files skip it and go straight to *Received*. Sound: `message-new-instant`.
+    3. **Received** — "Received from <sender>" / "<file> · <size> · saved to <folder>" once the bytes are in the download folder. Sound: `complete`.
+  - **Do Not Disturb is respected.** When the Omarchy shell's DND is on (`omarchy-shell notifications isDnd`), the cards still go through (the shell keeps them quiet) but Overship plays no sound. Cards are plain `normal` urgency: they appear as a toast and stay in the notification centre until dismissed or expired (the request card after 30 s, the received card after 8 s).
+  - **Knobs** (in the service, `systemctl --user edit overshipd`): `OVERSHIP_NOTIFY=0` turns all pop-ups and sounds off; `OVERSHIP_SOUND=0` keeps the pop-ups and silences only the sounds; `OMARCHY_NOTIFICATION_SEND=/path/to/helper` points at a different helper. Without Omarchy the pop-ups are skipped and the bar widget still shows requests. The service runs with a minimal `PATH`, so the daemon falls back to `/usr/share/omarchy/bin/omarchy-notification-send` by itself.
+  - **Phone** — see the background-receiving bullet under the Android app below.
 - **Devices**
   - Each laptop daemon = `laptop:<device name>` (found over mDNS, so "Bob's laptop" shows up as `Bob`). This laptop is `self`.
   - Each open browser page registers with the hub and gets an ID `web-<hex>`; the display name is editable in the page and kept in `localStorage`.
   - Reopening the page or app reuses the same ID, so a phone that closed its screen and came back shows up **once** in the device list. (Before v0.4 the daemon rejected the longer `web-<16 hex>` IDs pages actually send and handed out a fresh one on every rejoin — that was the duplicate-phone bug. The daemon now accepts them, and the Android app also adopts whatever ID the hub returns when it re-joins.)
-- **Native Android app** (`dist/Overship.apk`, v0.6.0, Android 10+, ~89 KB, see [`android/README.md`](android/README.md))
+- **Native Android app** (`dist/Overship.apk`, v0.7.0, Android 10+, ~89 KB, see [`android/README.md`](android/README.md))
   - **Connects by itself.** Finds laptops two ways — mDNS (`_overship._tcp.`) **and** a UDP broadcast probe on port 53317 (for phones/APs where multicast is filtered) — and joins the laptop automatically: the one it used last time if it answers, otherwise the only/first laptop found. A spinner card says "Looking for your laptop…" until it is connected; a manual chooser (and **Enter IP address**) only opens when you ask for it via **Choose manually**.
   - **One tap to send.** Tap a device chip and the attach sheet opens straight away (no select-then-tap); the sheet has its own Cancel. When only one device is on the network it is selected for you.
   - **Modern attach bottom sheet** — a rounded sheet sliding up from the bottom with a drag handle, title "Send to <name>" and round soft-tinted buttons: **🖼 Photos & videos** (in-app gallery grid with numbered multi-select), **📷 Camera** (opens the camera app, sends the shot), **🎥 Video** (opens the camcorder, sends the clip), **🎵 Audio** and **📄 Files** (system document picker; any document). "Photos & videos" asks for gallery permissions (photos + videos on Android 13+, storage on 12 and older) the first time it is opened, not at launch.
@@ -100,7 +108,8 @@ Previews are **never the file**: the sender makes a small JPEG on its own device
   - Light and dark theme: follows the Android system by default; the pill next to the title cycles **Auto → Dark → Light** without dropping the connection.
   - **Incoming files pop up in the app**: as soon as an offer arrives a bottom sheet shows the file name, sender, size, "Saved to Downloads/<file>" and — for pictures — a low-resolution preview, with **Decline** and **Accept**; pending offers also stay listed as cards with the same buttons, preview and a live progress bar while downloading.
   - **Saved straight to the phone's Downloads folder** (`Download/<file>`, visible in Files → Downloads), not a sub-folder (v0.4 and earlier used `Download/Overship`).
-  - **Receives in the background.** A quiet foreground service keeps the phone online for the laptop when the app is closed or the screen is off. An incoming file then raises a high-priority notification with **Accept** / **Decline** buttons (and a progress / "Saved to Downloads/…" notification when accepted). The switch is **Receive in the background** in the app's identity card (on by default); Android 13+ asks once for notification permission. After a phone restart the service starts again on boot if the switch is on.
+  - **Receives in the background.** A quiet foreground service keeps the phone online for the laptop when the app is closed or the screen is off. The switch is **Receive in the background** in the app's identity card (on by default); Android 13+ asks once for notification permission. After a phone restart the service starts again on boot if the switch is on.
+  - **Background notification when someone sends you a file (v0.7).** With the app in the background or closed, each incoming request raises a high-priority notification on the **Incoming files** channel — "Incoming file: <name>", "from <sender> · <size>", with the default notification sound and vibration — and **Accept** / **Decline** buttons. It no longer auto-cancels when tapped: the prompt stays in the shade as a reminder until you answer it (there or in the app), or until the offer is declined, expires or is answered elsewhere; tapping the body still opens the app's own Accept / Decline sheet. Picture offers add their low-resolution preview to the expanded card (a second, silent update of the same notification, so the sound does not play twice). While a file accepted from the shade downloads, a progress bar shows on the quiet **Download progress** channel (low importance: no sound, no vibration, no badge); the "Saved to Downloads/<file>" notification on the **Received files** channel is what rings when the file has landed (or the "Couldn't receive…" one if it failed).
   - Same flow as the browser page otherwise: offer-first queue with previews and progress, sent list with live state, rename, theme.
 - **Offers (offer → prompt → accept → upload)**
   - Sender creates an offer with `POST /api/offers` — JSON only: `{to_id, file, size, from_id, from_name, preview?}`, where `preview` is a base64 tiny JPEG (under 200 KB; for the laptop itself a local `path` may be given instead of `size`, and the daemon makes the preview with ImageMagick). No file bytes are sent.
@@ -135,6 +144,8 @@ Previews are **never the file**: the sender makes a small JPEG on its own device
 | Offer-first transfer everywhere (offer metadata + preview → Accept → bytes uploaded only then; Decline transfers nothing) | done (daemon, browser page and widget verified end-to-end with the browser test + 32-step phone-protocol run against a live daemon; Android code built and protocol-tested, not run on a phone) |
 | Previews: sender's own thumbnails in the queue + sent list, tiny preview for the receiver before Accept (browser, widget, Android) | done (browser + widget verified live: 360-px JPEG, ~2–7 KB; phone protocol verified; Android UI not yet seen on a phone) |
 | Android camera fix (private cache file via `CaptureProvider`, granted per shot; no MediaStore, no storage permission) | built (v0.6.0); needs a run on the phone to confirm with the phone's camera app |
+| Laptop pop-ups + sound (Omarchy helper: request with Accept/Decline + preview, Receiving, Received; freedesktop sounds; DND respected; `OVERSHIP_NOTIFY`/`OVERSHIP_SOUND`) | done and verified live on the dev laptop (standalone run with a fake helper checked every argv/sound for offer, slow transfer, fast transfer, DND on, aborted upload, relayed offer with preview; then real toasts counted through `omarchy-shell notifications` and the Accept action run against the live daemon; whether a sound is actually audible was not checked by ear) |
+| Android background notification (persistent offer prompt with preview picture, quiet progress channel, ringing "Saved" result) | built (v0.7.0); compiled and checked in the dex only — not yet run on a phone |
 | Widget: click Last received → opens the folder; pencil to pick the laptop's download folder (`POST /api/settings`, loopback only) | done and verified live on the dev laptop |
 | Drag files onto the bar icon → device picker → send | done (handler + send pipeline verified in the live bar; a physical mouse drag was not simulated) |
 | Pick files in the widget popup → send from the popup (`omarchy file select`) → **Web page** button for the browser | done (pick→send verified end-to-end with a stand-in chooser; the real chooser window opens and cancels cleanly, an interactive click-through was not automated) |
@@ -218,7 +229,7 @@ python3 -c 'import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.
 ```bash
 cd overshipd
 cargo build --release     # binaries in target/release/overshipd and target/release/overship
-cargo test                # unit tests (filename safety, unique names, settings)
+cargo test                # unit tests (filename safety, unique names, settings, notification flags)
 ```
 
 **Android app** (plain Java, no Gradle; JDK 17, Android SDK with build-tools 34 — `aapt2`, `d8`, `zipalign`, `apksigner` on the machine):
@@ -241,7 +252,8 @@ overshipd/            Rust daemon + CLI (Cargo workspace)
   src/web.rs          Browser client page (embedded HTML/CSS/JS): join, target chips, canvas previews, offer-first queue, upload XHR after Accept, accept/decline with previews, sent list
   src/incoming.rs     Shared receive path (temp file, SHA-256, atomic rename, status updates)
   src/protocol.rs     Wire constants, filename safety, unique names (+ unit tests)
-  src/state.rs        Shared state → status.json (incl. last_path, recv_dir)
+  src/state.rs        Shared state → status.json (incl. last_path, recv_dir); triggers saved/receiving notifications
+  src/notify.rs       Desktop pop-ups + sounds (Omarchy notification helper, DND check, preview cache, pw-play/paplay) (+ unit tests)
   src/settings.rs     Download-folder setting (~/.config/overship/settings.json), path validation (+ unit tests)
   src/send.rs         `overship send` CLI (legacy raw TCP)
   systemd/overshipd.service
@@ -268,6 +280,7 @@ The widget is **also published as its own repository** — [`sushantgiri30/overs
 - **A second daemon for testing** → env overrides: `OVERSHIP_PORT`, `OVERSHIP_NAME`, `OVERSHIP_STATUS_FILE`, `OVERSHIP_SETTINGS_FILE`, `OVERSHIP_RECV_DIR` (the offer inbox is `<status dir>/inbox`, so instances stay isolated; `OVERSHIP_RECV_DIR` locks the download folder). Never `pkill -f "OVERSHIP_NAME=…"` — it matches your own shell.
 - **Phone not shown on the laptop** → open the app once (it auto-connects and joins); the app's **Receive in the background** service only keeps an existing connection alive, so open the app once after installing (it remembers the laptop from then on).
 - **Changing the phone's download folder** → there is no setting: accepted files always go to the phone's own Downloads folder. The laptop's download folder is the pencil in the widget popup.
+- **No desktop pop-ups / no sound for incoming files** → the pop-ups need Omarchy's notification helper (`/usr/share/omarchy/bin/omarchy-notification-send`); check `journalctl --user -u overshipd` and that Omarchy's Do Not Disturb is off (`omarchy-shell notifications isDnd` — no sound is played while it is on). `OVERSHIP_NOTIFY=0` in the environment turns notifier pop-ups and sounds off, `OVERSHIP_SOUND=0` silences only the sounds. Without the helper the bar widget still shows requests.
 - **Device name** → defaults to `/etc/hostname`; override with `OVERSHIP_NAME="My Laptop"` in the service.
 - **Widget installed with `omarchy plugin add` but blank after an edit** → run `omarchy restart shell`; `omarchy plugin validate` on the plugin folder shows manifest errors.
 
