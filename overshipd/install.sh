@@ -34,7 +34,11 @@ systemctl --user enable --now overshipd.service
 sleep 1
 systemctl --user --no-pager --lines=0 status overshipd.service || true
 
-if [ -d "$PLUGIN_SRC" ]; then
+if [ -d "$PLUGIN_DST/.git" ]; then
+  # Installed with `omarchy plugin add`: leave the git checkout alone so
+  # `omarchy plugin update xebeck.overship` keeps working.
+  echo "==> Omarchy plugin at $PLUGIN_DST is git-managed — leaving it (update with: omarchy plugin update xebeck.overship)"
+elif [ -d "$PLUGIN_SRC" ]; then
   echo "==> Installing Omarchy plugin to $PLUGIN_DST"
   mkdir -p "$PLUGIN_DST"
   # Never overwrite a plugin folder the user has been editing in place.

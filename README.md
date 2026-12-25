@@ -1,6 +1,79 @@
 # Overship
 
-Fast, LAN-only file sharing between your Arch laptop and your Android phone — no cloud, no account, no internet. The laptop runs a small Rust daemon (`overshipd`); an Omarchy bar widget shows it live, phones can use the built-in browser page served by the daemon **or** the native Android app (`dist/Overship.apk`, source in `android/`), and other laptops join over mDNS.
+**Fast, LAN-only file sharing between your Arch/Omarchy laptop and your Android phone** — no cloud, no account, no internet. Your laptop runs a small Rust daemon (`overshipd`); an Omarchy bar widget shows it live, your phone uses the native Android app or the built-in browser page the daemon serves, and other laptops on the same network show up over mDNS.
+
+Nothing leaves a device until the receiver says **Accept**.
+
+<p>
+  <img src="docs/screenshots/widget-incoming.png" alt="Incoming picture request with its preview in the Overship bar widget popup" width="290">
+  <img src="docs/screenshots/phone-page.png" alt="Overship browser page on a phone" width="190">
+  <img src="docs/screenshots/widget-drop-pick.png" alt="Files dropped on the bar icon: choose the device to send to" width="290">
+</p>
+
+## Download
+
+| What | Where | Version |
+|---|---|---|
+| **Android app** | **[Overship.apk](https://github.com/sushantgiri30/overship/releases/latest/download/Overship.apk)** (release asset) · also in the repo at [`dist/Overship.apk`](dist/Overship.apk) | v0.6.0 · Android 10+ · ~89 KB · signed (installs over v0.4/v0.5) |
+| **Omarchy bar widget** | [`sushantgiri30/overship-plugin`](https://github.com/sushantgiri30/overship-plugin) | v0.6.0 · plugin id `xebeck.overship` |
+| **Laptop daemon + browser page** | this repo → [`overshipd/`](overshipd/) | v0.6.0 |
+
+## Install
+
+### Laptop (Arch Linux + Omarchy)
+
+Requirements: Arch Linux with the Omarchy desktop, a Rust toolchain (`cargo`, e.g. `sudo pacman -S rust`), a systemd user session, `curl` and ImageMagick (`magick`, for picture previews); `omarchy` for the widget.
+
+```bash
+git clone https://github.com/sushantgiri30/overship.git
+cd overship
+./overshipd/install.sh
+omarchy bar put xebeck.overship --section right
+```
+
+The installer builds the release binaries, installs `overshipd` and `overship` into `~/.local/bin`, installs and enables the systemd user unit `overshipd.service`, copies the widget into `~/.config/omarchy/plugins/xebeck.overship/` and validates it. `omarchy bar put` puts the widget on the bar (right section).
+
+Without Omarchy the daemon and the browser page still work: `cd overshipd && cargo build --release && ./target/release/overshipd`.
+
+After changing `BarWidget.qml` outside the installed folder, run `omarchy restart shell` — a hot-reloaded widget instance can miss later status-file changes until the shell restarts.
+
+### Omarchy bar widget (on its own)
+
+The widget is published as its own repository, laid out the way `omarchy plugin add` expects (the plugin folder — `manifest.json`, `BarWidget.qml`, `i18n/` — is at the root of the repo):
+
+```bash
+omarchy plugin add https://github.com/sushantgiri30/overship-plugin --enable
+```
+
+- It is a thin UI over the daemon: it needs `overshipd` running on the laptop (from the installer above, or `~/.local/bin/overshipd` started any way you like). Without the daemon the popup says **Daemon not running** and offers **Start daemon**.
+- Update with `omarchy plugin update xebeck.overship`, remove with `omarchy plugin remove xebeck.overship`.
+- Without `--enable` the add command asks whether to enable the widget and in which bar section.
+- Requires a recent Omarchy with `omarchy plugin …` support and the Nerd Font the bar already uses for its icons.
+
+### Phone (Android 10+)
+
+Download **[Overship.apk](https://github.com/sushantgiri30/overship/releases/latest/download/Overship.apk)** (or take `dist/Overship.apk` from the repo), open it on the phone and allow installs from that app when Android asks. The APK is signed with the same key as earlier builds, so it installs straight over v0.4/v0.5. Details in [`android/README.md`](android/README.md).
+
+You can also send the APK to the phone with Overship itself — send it from the laptop, tap Accept on the phone's browser page, then open it from Downloads.
+
+## Use it
+
+1. Phone and laptop on the **same Wi-Fi**.
+2. On the phone, open the address shown in the bar popup (`http://<laptop-ip>:53317`, e.g. `http://192.168.1.100:53317`). Give yourself a name (Rename) so others can recognise you. Or open the Android app, which finds the laptop by itself.
+3. On the laptop popup, under **Send to**, click the device you want to send to → the desktop file chooser opens → pick one or several files → they go out straight from the popup. (**Web page** opens the browser page with that target selected instead. Or in the phone page/app, pick the target chip for the laptop/other device. Or **drag files from your file manager onto the Overship icon in the bar** and pick the device in the popup that opens.)
+4. The receiver sees the request — file name, size, sender and, for pictures, a small preview: on the laptop accept/decline in the bar popup; on the phone accept (the sender then uploads the file and the browser/app saves it) or decline (nothing is transferred) in the page/app. The sender's queue shows "waiting for … to accept", then the upload progress, then "delivered".
+5. Accepted laptop files land in the folder shown under **Downloads save to** in the popup (default `~/Downloads/Overship/`) — click the pencil to change it, click **Last received** to open the folder with the newest file, or **Open folder** for the current download folder.
+
+### Using the Android app instead of the browser
+
+Launch **Overship**: it looks for the laptop on the same Wi-Fi and connects by itself within a second or two (if nothing is found after a while, **Enter IP address** or **Choose manually** is there). Tap the laptop chip once — the attach sheet opens immediately with **Photos & videos**, **Camera**, **Video**, **Audio** and **Files**. Picked files are offered first: the queue shows each one (pictures with a thumbnail) as "waiting for <device> to accept", and the bytes are uploaded only once that device accepts. When the laptop sends you something, a bottom sheet pops up with the file, a low-resolution preview for pictures, and **Accept** / **Decline**; after Accept the app waits for the upload and the file lands in your **Downloads** folder. Keep the **Receive in the background** switch on and Overship stays online when closed: incoming files raise a notification with Accept / Decline.
+
+Service control on the laptop:
+
+```bash
+systemctl --user status overshipd
+journalctl --user -u overshipd -f
+```
 
 ## What works today (v0.6)
 
@@ -17,10 +90,10 @@ Previews are **never the file**: the sender makes a small JPEG on its own device
   - Each open browser page registers with the hub and gets an ID `web-<hex>`; the display name is editable in the page and kept in `localStorage`.
   - Reopening the page or app reuses the same ID, so a phone that closed its screen and came back shows up **once** in the device list. (Before v0.4 the daemon rejected the longer `web-<16 hex>` IDs pages actually send and handed out a fresh one on every rejoin — that was the duplicate-phone bug. The daemon now accepts them, and the Android app also adopts whatever ID the hub returns when it re-joins.)
 - **Native Android app** (`dist/Overship.apk`, v0.6.0, Android 10+, ~89 KB, see [`android/README.md`](android/README.md))
-  - **Connects by itself.** Finds laptops two ways — mDNS (`_overship._tcp.`) **and** a UDP broadcast probe on port 53317 (for phones/APs where multicast is filtered) — and joins the laptop automatically: the one it used last time if it answers, otherwise the only/first laptop found. Early builds asked you to pick a "hub/network" first; now there is nothing to tap. A spinner card says "Looking for your laptop…" until it is connected; a manual chooser (and **Enter IP address**) only opens when you ask for it via **Choose manually**.
+  - **Connects by itself.** Finds laptops two ways — mDNS (`_overship._tcp.`) **and** a UDP broadcast probe on port 53317 (for phones/APs where multicast is filtered) — and joins the laptop automatically: the one it used last time if it answers, otherwise the only/first laptop found. A spinner card says "Looking for your laptop…" until it is connected; a manual chooser (and **Enter IP address**) only opens when you ask for it via **Choose manually**.
   - **One tap to send.** Tap a device chip and the attach sheet opens straight away (no select-then-tap); the sheet has its own Cancel. When only one device is on the network it is selected for you.
   - **Modern attach bottom sheet** — a rounded sheet sliding up from the bottom with a drag handle, title "Send to <name>" and round soft-tinted buttons: **🖼 Photos & videos** (in-app gallery grid with numbered multi-select), **📷 Camera** (opens the camera app, sends the shot), **🎥 Video** (opens the camcorder, sends the clip), **🎵 Audio** and **📄 Files** (system document picker; any document). "Photos & videos" asks for gallery permissions (photos + videos on Android 13+, storage on 12 and older) the first time it is opened, not at launch.
-  - **Camera fixed (v0.6)** — the camera/camcorder app now writes into a private file in Overship's cache, shared through the app's own non-exported `CaptureProvider` (`content://dev.overship.app.capture/<name>`) and granted to the camera app for that one shot (ClipData + `grantUriPermission`). No camera or storage permission, nothing left in your gallery; the cache file is deleted once its offer is settled. (The v0.5 code threw every photo away before sending it: it reset the capture marker and then compared against the reset value, so the "did it match?" check always failed — and it relied on a MediaStore write that camera apps on recent Android often refuse.) If a camera app ignores the output file and returns only a tiny bitmap, that bitmap is kept instead of losing the shot. **Not yet tried on a real phone** (none available here).
+  - **Camera fixed (v0.6)** — the camera/camcorder app now writes into a private file in Overship's cache, shared through the app's own non-exported `CaptureProvider` (`content://dev.overship.app.capture/<name>`) and granted to the camera app for that one shot (ClipData + `grantUriPermission`). No camera or storage permission, nothing left in your gallery; the cache file is deleted once its offer is settled. (The v0.5 code threw every photo away before sending it: it reset the capture marker and then compared against the reset value, so the "did it match?" check always failed — and it relied on a MediaStore write that camera apps on recent Android often refuse.) If a camera app ignores the output file and returns only a tiny bitmap, that bitmap is kept instead of losing the shot. **Not yet tried on a real phone** (none available while it was built).
   - **Offer first, then upload (v0.6)** — picking files only creates requests: each queued item shows the file name, size and (for pictures) its tiny preview, "Preparing…" → "Request sent — waiting for <device> to accept". Nothing but the request is sent. When the device accepts, the item changes to "Sending to <device> — 42% · 3.1 MB of 8.0 MB" and the bytes go; declined or expired items say "declined — nothing was sent" / "no answer from … — nothing was sent" and no bytes were ever uploaded. Failed requests stay as red cards; tap to dismiss.
   - **Previews (v0.6)** — a thumbnail of every picture is shown in the queue and kept in the Sent list; incoming pictures show a low-resolution preview in the pop-up sheet and on the Incoming card (fetched as a tiny JPEG from the hub, never the file).
   - **Accept waits for the sender** — after Accept the app polls the offer until the sender's upload has arrived, then downloads into `Download/<file>` (so accepting from a notification works the same way).
@@ -36,7 +109,7 @@ Previews are **never the file**: the sender makes a small JPEG on its own device
   - Target is another laptop → the hub relays the offer (including the preview) to that laptop's daemon (`POST /api/remote-offers`); that daemon's widget prompts; on accept the hub fetches the bytes from this hub and delivers them.
   - **Decline deletes nothing and transfers nothing** (there is nothing held: no bytes were ever sent). Pending offers expire after 180 s (a browser tab that stops polling for 12 s is dropped and its pending offers expire); an offer accepted but not uploaded for 180 s becomes `failed`; finished offers are cleaned up 10 min after they end.
   - Senders see live state in the page/app and via `GET /api/offers/<id>`: `state` (`pending`/`accepted`/`declined`/`expired`/`failed`), `uploaded`, `delivered`, `preview`, `to_name`, `from_id`.
-- `overshipd` (Rust, ~2.8 MB binary) listens on **53317/tcp**; also accepts the legacy raw binary protocol and the `overship send` CLI (direct raw TCP, no accept prompt).
+- `overshipd` (Rust, ~3 MB binary) listens on **53317/tcp**; also accepts the legacy raw binary protocol and the `overship send` CLI (direct raw TCP, no accept prompt).
 - Safety: unsafe filenames (path traversal, control characters) are rejected; duplicates become `name (1).ext`; bytes are only served after accept (409 before).
 - Omarchy bar widget (`xebeck.overship`):
   - Bar: `󰓡` idle · `󰒊 N` incoming request(s) (urgent colour) · `󰇚 NN%` while receiving · highlighted while a file is dragged over it.
@@ -47,7 +120,7 @@ Previews are **never the file**: the sender makes a small JPEG on its own device
   - Idle widget runs no timers or processes (it watches `~/.cache/overship/status.json`).
 - Runs as a systemd user service (`overshipd.service`), started at login, restarted on failure.
 
-## Not done yet (roadmap)
+## Status
 
 | Milestone | Status |
 |---|---|
@@ -55,76 +128,22 @@ Previews are **never the file**: the sender makes a small JPEG on its own device
 | Device IDs + target picker + accept/decline offers | done |
 | Browser (phone) page as a full client | done |
 | Omarchy bar widget with requests + device list | done |
+| Omarchy bar widget published for sharing (`sushantgiri30/overship-plugin`, `omarchy plugin add`) | done (v0.6.0) |
 | Native Android app (`dist/Overship.apk`: mDNS + broadcast discovery, dark mode, send/receive with Accept/Decline) | built + client protocol-tested; not yet launched on a physical phone (no device here) |
 | Android attach bottom sheet (photos & videos, camera, video, audio, files) + in-app gallery | built (v0.5.0); not yet run on a phone |
 | Android auto-connect, one-tap send, in-app Accept/Decline pop-up, save to Downloads, background service + notifications, start on boot | built (v0.5.0); not yet run on a phone (no device or emulator here) |
 | Offer-first transfer everywhere (offer metadata + preview → Accept → bytes uploaded only then; Decline transfers nothing) | done (daemon, browser page and widget verified end-to-end with the browser test + 32-step phone-protocol run against a live daemon; Android code built and protocol-tested, not run on a phone) |
 | Previews: sender's own thumbnails in the queue + sent list, tiny preview for the receiver before Accept (browser, widget, Android) | done (browser + widget verified live: 360-px JPEG, ~2–7 KB; phone protocol verified; Android UI not yet seen on a phone) |
 | Android camera fix (private cache file via `CaptureProvider`, granted per shot; no MediaStore, no storage permission) | built (v0.6.0); needs a run on the phone to confirm with the phone's camera app |
-| Widget: click Last received → opens the folder; pencil to pick the laptop's download folder (`POST /api/settings`, loopback only) | done and verified live on this laptop |
-| Drag files onto the bar icon → device picker → send | done (handler + send pipeline verified in the live bar; a physical mouse drag was not simulated here) |
+| Widget: click Last received → opens the folder; pencil to pick the laptop's download folder (`POST /api/settings`, loopback only) | done and verified live on the dev laptop |
+| Drag files onto the bar icon → device picker → send | done (handler + send pipeline verified in the live bar; a physical mouse drag was not simulated) |
 | Pick files in the widget popup → send from the popup (`omarchy file select`) → **Web page** button for the browser | done (pick→send verified end-to-end with a stand-in chooser; the real chooser window opens and cancels cleanly, an interactive click-through was not automated) |
 | Same device re-opening doesn't duplicate in the device list | done (daemon accepts `web-<hex>` IDs of 8–32 chars; verified join-twice returns the same ID) |
 | Android share-sheet target ("Share → Overship") | planned |
 | `overship send` CLI using the offer flow (now: raw TCP, no prompt) | planned |
 | Pairing / PIN or QR trust (today anyone on the LAN can join/accept/decline) | planned |
 | Cancel + resume for interrupted large files | planned |
-| Arch package (PKGBUILD), plugin published for sharing | planned |
-
-## Install / reinstall
-
-```bash
-./overshipd/install.sh
-```
-
-Builds the release binaries, installs `overshipd` and `overship` to `~/.local/bin`, installs and enables the systemd user unit, copies `plugin/` to `~/.config/omarchy/plugins/xebeck.overship`.
-
-On the bar (already done on this machine):
-
-```bash
-omarchy bar put xebeck.overship --section right
-omarchy plugin validate ~/.config/omarchy/plugins/xebeck.overship
-```
-
-After changing `BarWidget.qml`, run `omarchy restart shell` — a hot-reloaded widget instance can miss later status-file changes until the shell restarts.
-
-## Use it
-
-1. Phone and laptop on the **same Wi-Fi**.
-2. On the phone, open the address shown in the bar popup (`http://<laptop-ip>:53317`, e.g. `http://192.168.1.100:53317`). Give yourself a name (Rename) so others can recognise you.
-3. On the laptop popup, under **Send to**, click the device you want to send to → the desktop file chooser opens → pick one or several files → they go out straight from the popup. (**Web page** opens the browser page with that target selected instead. Or in the phone page/app, pick the target chip for the laptop/other device. Or **drag files from your file manager onto the Overship icon in the bar** and pick the device in the popup that opens.)
-4. The receiver sees the request — file name, size, sender and, for pictures, a small preview: on the laptop accept/decline in the bar popup; on the phone accept (the sender then uploads the file and the browser/app saves it) or decline (nothing is transferred) in the page/app. The sender's queue shows "waiting for … to accept", then the upload progress, then "delivered".
-5. Accepted laptop files land in the folder shown under **Downloads save to** in the popup (default `~/Downloads/Overship/`) — click the pencil to change it, click **Last received** to open the folder with the newest file, or **Open folder** for the current download folder.
-
-### Using the Android app instead of the browser
-
-Build (or take) `dist/Overship.apk`, send it to the phone (Overship itself can deliver it — send the APK to the phone and tap Accept, or copy it over USB), open it from Downloads and allow installs from that app when Android asks. Launch **Overship**: it looks for the laptop on the same Wi-Fi and connects by itself within a second or two (if nothing is found after a while, **Enter IP address** or **Choose manually** is there). Tap the laptop chip once — the attach sheet opens immediately with **Photos & videos**, **Camera**, **Video**, **Audio** and **Files**. Picked files are offered first: the queue shows each one (pictures with a thumbnail) as "waiting for <device> to accept", and the bytes are uploaded only once that device accepts. When the laptop sends you something, a bottom sheet pops up with the file, a low-resolution preview for pictures, and **Accept** / **Decline**; after Accept the app waits for the upload and the file lands in your **Downloads** folder. Keep the **Receive in the background** switch on and Overship stays online when closed: incoming files raise a notification with Accept / Decline. The APK is signed with the same key as earlier builds, so it installs straight over v0.4.
-
-Rebuild after changing `android/` sources:
-
-```bash
-export JAVA_HOME=$HOME/.local/opt/jdk-17 ANDROID_HOME=$HOME/Android/Sdk
-cd android && ./build-apk.sh
-```
-
-Keep `android/keystore/overship.keystore` — updates must be signed with the same key.
-
-Service control:
-
-```bash
-systemctl --user status overshipd
-journalctl --user -u overshipd -f
-```
-
-## Troubleshooting
-
-- **Popup says "Daemon not running"** → click **Start daemon**, or `systemctl --user start overshipd`; check `journalctl --user -u overshipd`.
-- **Phone can't open the page** → both devices must be on the same subnet (guest Wi-Fi / AP isolation blocks LAN traffic). If a firewall is active, allow TCP `53317` (e.g. `sudo ufw allow 53317/tcp` or `sudo firewall-cmd --add-port=53317/tcp`).
-- **Port already in use** → another `overshipd` is running: `pkill -x overshipd` then restart the service.
-- **A second daemon for testing** → env overrides: `OVERSHIP_PORT`, `OVERSHIP_NAME`, `OVERSHIP_STATUS_FILE`, `OVERSHIP_SETTINGS_FILE`, `OVERSHIP_RECV_DIR` (the offer inbox is `<status dir>/inbox`, so instances stay isolated; `OVERSHIP_RECV_DIR` locks the download folder). Never `pkill -f "OVERSHIP_NAME=…"` — it matches your own shell.
-- **Phone not shown on the laptop** → open the app once (it auto-connects and joins); the app's **Receive in the background** service only keeps an existing connection alive, so open the app once after installing (it remembers the laptop from then on).
-- **Changing the phone's download folder** → there is no setting: accepted files always go to the phone's own Downloads folder. The laptop's download folder is the pencil in the widget popup.
-- **Device name** → defaults to `/etc/hostname`; override with `OVERSHIP_NAME="My Laptop"` in the service.
+| Arch package (PKGBUILD) | planned |
 
 ## How it works
 
@@ -192,6 +211,25 @@ python3 -c 'import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.
 # → {"addrs":["192.168.1.100"],"name":"<device>","overship":1,"port":53317}
 ```
 
+## Building from source
+
+**Daemon** (Rust):
+
+```bash
+cd overshipd
+cargo build --release     # binaries in target/release/overshipd and target/release/overship
+cargo test                # unit tests (filename safety, unique names, settings)
+```
+
+**Android app** (plain Java, no Gradle; JDK 17, Android SDK with build-tools 34 — `aapt2`, `d8`, `zipalign`, `apksigner` on the machine):
+
+```bash
+export JAVA_HOME=$HOME/.local/opt/jdk-17 ANDROID_HOME=$HOME/Android/Sdk
+cd android && ./build-apk.sh          # writes ../dist/Overship.apk
+```
+
+Keep `android/keystore/overship.keystore` — updates must be signed with the same key (the keystore and its build-script password are for this sideloaded app only).
+
 ## Project layout
 
 ```
@@ -208,16 +246,30 @@ overshipd/            Rust daemon + CLI (Cargo workspace)
   src/send.rs         `overship send` CLI (legacy raw TCP)
   systemd/overshipd.service
   install.sh
-plugin/               Omarchy bar widget source (copied to ~/.config/omarchy/plugins/xebeck.overship)
-  manifest.json, plugin.json, BarWidget.qml, i18n/en.json
+plugin/               Omarchy bar widget source — copied to ~/.config/omarchy/plugins/xebeck.overship by install.sh
+  manifest.json, BarWidget.qml, i18n/en.json
 android/              Native Android app (plain Java, no Gradle; see android/README.md)
   app/src/main/       AndroidManifest.xml, res/ (theme, launcher icon), java/dev/overship/app/*.java
                       (MainActivity, GalleryActivity, HubClient, Ui, FlowLayout, Saver, ReceiveService, BootReceiver, CaptureProvider)
   build-apk.sh        aapt2 → javac → d8 → zipalign → apksigner
   keystore/           signing key for sideloaded builds
-dist/Overship.apk     Signed APK ready to install on a phone
-artifacts/            Screenshots: bar widget (incoming request, receiving, drop-to-send picker, pick-to-send result), browser phone page (not the APK's UI — not captured yet)
+  README.md           Android build, behaviour, what was and wasn't verified
+dist/Overship.apk     Signed APK ready to install on a phone (also attached to GitHub Releases)
+docs/screenshots/     Screenshots: bar widget (incoming request with preview, drop-to-send picker, pick-to-send result, receiving, idle, live bar), browser phone page
 ```
+
+The widget is **also published as its own repository** — [`sushantgiri30/overship-plugin`](https://github.com/sushantgiri30/overship-plugin) — with the contents of `plugin/` at its root, because `omarchy plugin add <git-url>` clones a repository and expects `manifest.json` in the clone's top-level folder. `plugin/` here is the source it is copied from.
+
+## Troubleshooting
+
+- **Popup says "Daemon not running"** → click **Start daemon**, or `systemctl --user start overshipd`; check `journalctl --user -u overshipd`.
+- **Phone can't open the page** → both devices must be on the same subnet (guest Wi-Fi / AP isolation blocks LAN traffic). If a firewall is active, allow TCP `53317` (e.g. `sudo ufw allow 53317/tcp` or `sudo firewall-cmd --add-port=53317/tcp`).
+- **Port already in use** → another `overshipd` is running: `pkill -x overshipd` then restart the service.
+- **A second daemon for testing** → env overrides: `OVERSHIP_PORT`, `OVERSHIP_NAME`, `OVERSHIP_STATUS_FILE`, `OVERSHIP_SETTINGS_FILE`, `OVERSHIP_RECV_DIR` (the offer inbox is `<status dir>/inbox`, so instances stay isolated; `OVERSHIP_RECV_DIR` locks the download folder). Never `pkill -f "OVERSHIP_NAME=…"` — it matches your own shell.
+- **Phone not shown on the laptop** → open the app once (it auto-connects and joins); the app's **Receive in the background** service only keeps an existing connection alive, so open the app once after installing (it remembers the laptop from then on).
+- **Changing the phone's download folder** → there is no setting: accepted files always go to the phone's own Downloads folder. The laptop's download folder is the pencil in the widget popup.
+- **Device name** → defaults to `/etc/hostname`; override with `OVERSHIP_NAME="My Laptop"` in the service.
+- **Widget installed with `omarchy plugin add` but blank after an edit** → run `omarchy restart shell`; `omarchy plugin validate` on the plugin folder shows manifest errors.
 
 ## Security notes
 
@@ -226,3 +278,8 @@ artifacts/            Screenshots: bar widget (incoming request, receiving, drop
 - Previews are small JPEGs (≤ 360 px, under 200 KB, checked for JPEG magic); nothing else about a picture is visible to the receiver before Accept.
 - The page has no remote resources; the daemon binds `0.0.0.0:53317` on all interfaces (intended for LAN use only).
 - The legacy binary protocol and `overship send` still deliver directly without an accept prompt; the offer flow is the default in the browser page and the widget.
+- The widget's bar text is drawn as plain text (`Text.PlainText`) so a device or file name from the network cannot inject markup into the shell.
+
+## License
+
+[MIT](LICENSE) © 2026 xebeck
